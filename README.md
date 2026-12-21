@@ -19,6 +19,7 @@ NeatWash adalah studi kasus lengkap "smart laundry": pelanggan memesan lewat Wha
 - [Deploy produksi (Vercel + Supabase)](#deploy-produksi-vercel--supabase)
 - [WhatsApp Cloud API + webhook](#whatsapp-cloud-api--webhook)
 - [OpenWA — gateway WhatsApp gratis (self-hosted)](#openwa--gateway-whatsapp-gratis-self-hosted)
+- [Hosting produksi: Railway Free tanpa kartu kredit](#hosting-produksi-railway-free-tanpa-kartu-kredit)
 - [Integrasi Midtrans QRIS (sandbox & produksi)](#integrasi-midtrans-qris-sandbox--produksi)
 - [Referensi API](#referensi-api)
 - [Alur status pesanan](#alur-status-pesanan)
@@ -300,7 +301,7 @@ Seluruh variabel divalidasi oleh `src/lib/env.ts`. Salin `.env.example` → `.en
 | `WHATSAPP_PHONE_NUMBER_ID` | Meta | – | Phone number ID pengirim Cloud API (isi sesuai nomor WhatsApp bisnis/uji di aplikasi Meta kamu) |
 | `WHATSAPP_VERIFY_TOKEN` | Meta* | – | Token verifikasi webhook GET; isi token privat acak ≥ 16 karakter di produksi |
 | `WHATSAPP_APP_SECRET` | Meta* | – | App Secret untuk verifikasi `X-Hub-Signature-256`. Di produksi webhook POST selalu gagal tertutup (401) bila kosong |
-| `OPENWA_BASE_URL` | OpenWA | – | URL publik gateway OpenWA (mis. `https://<acak>.trycloudflare.com` atau domain VPS), tanpa `/api` |
+| `OPENWA_BASE_URL` | OpenWA | – | URL publik gateway OpenWA (mis. `https://<service>.up.railway.app` atau domain VPS), tanpa `/api` |
 | `OPENWA_API_KEY` | OpenWA | – | API key OpenWA (nilai `API_MASTER_KEY` atau isi `data/.api-key`) — rahasia server |
 | `OPENWA_SESSION_ID` | OpenWA | – | UUID sesi OpenWA yang sudah tertaut ke nomor WhatsApp |
 | `OPENWA_WEBHOOK_SECRET` | OpenWA | – | Secret webhook OpenWA (min. 16 karakter) untuk verifikasi `X-OpenWA-Signature` — rahasia server |
@@ -364,7 +365,7 @@ Environment variables di Vercel (Production & Preview) — isi lewat CLI `vercel
 | `NEXT_PUBLIC_APP_URL` | `https://neatwash.vercel.app` (perbarui bila pakai domain kustom) |
 | `NEXT_PUBLIC_WA_NUMBER` | Nomor WA yang tampil di tombol `wa.me`: nomor yang ditautkan ke OpenWA, atau nomor uji/bisnis Meta bila provider `meta` |
 | `WHATSAPP_PROVIDER` | `openwa` atau `meta` |
-| `OPENWA_BASE_URL` | URL publik HTTPS gateway OpenWA (tunnel Cloudflare/VPS), mis. `https://<acak>.trycloudflare.com` |
+| `OPENWA_BASE_URL` | URL publik HTTPS gateway OpenWA (Railway `*.up.railway.app` atau tunnel Cloudflare/VPS), mis. `https://<service>.up.railway.app` |
 | `OPENWA_API_KEY` | API key gateway OpenWA (rahasia) |
 | `OPENWA_SESSION_ID` | UUID sesi OpenWA yang tertaut ke nomor WhatsApp |
 | `OPENWA_WEBHOOK_SECRET` | Secret HMAC webhook OpenWA, min. 16 karakter (rahasia) |
@@ -382,7 +383,7 @@ Deploy ulang:
 npx vercel deploy --prod --yes
 ```
 
-> **OpenWA tidak bisa berjalan di Vercel serverless.** Gateway OpenWA adalah proses Node yang terus-menerus hidup dengan SQLite + folder sesi persisten; jalankan di PC/VPS selalu-on. Vercel hanya memanggil API gateway lewat `OPENWA_BASE_URL` publik (mis. Cloudflare Tunnel). Bila URL tunnel berubah (quick tunnel dibuat ulang), perbarui `OPENWA_BASE_URL` di Vercel lalu deploy ulang.
+> **OpenWA tidak bisa berjalan di Vercel serverless.** Gateway OpenWA adalah proses Node yang terus-menerus hidup dengan SQLite + folder sesi persisten; produksi NeatWash menjalankannya sebagai container Docker di **Railway** (lihat [Hosting produksi: Railway Free](#hosting-produksi-railway-free-tanpa-kartu-kredit)). Vercel hanya memanggil API gateway lewat `OPENWA_BASE_URL` HTTPS publik. Bila URL gateway berubah, perbarui `OPENWA_BASE_URL` di Vercel lalu deploy ulang.
 
 Setelah deploy, verifikasi `GET /` (header CSP/HSTS & tautan `wa.me`), login di `/login`, `/admin` + `/api/admin/*`, dan pastikan pengguna anonim ditolak (`401`/redirect). Untuk domain kustom: tambahkan domain di Vercel → perbarui `NEXT_PUBLIC_APP_URL` → perbarui Site URL/Redirect URLs di Supabase → deploy ulang.
 
@@ -392,7 +393,7 @@ Setelah deploy, verifikasi `GET /` (header CSP/HSTS & tautan `wa.me`), login di 
 
 ## WhatsApp Cloud API + webhook
 
-> **Status produksi (20 Des 2026):** `WHATSAPP_PROVIDER=openwa` — pengiriman dan penerimaan WhatsApp NeatWash berjalan lewat gateway OpenWA (lihat [bagian OpenWA](#openwa--gateway-whatsapp-gratis-self-hosted)). Kredensial Meta di bawah tetap tersimpan di Vercel sebagai fallback, tetapi tidak dipakai selama provider `openwa`. Untuk kembali ke Meta, set `WHATSAPP_PROVIDER=meta` lalu deploy ulang (perhatikan batasan error 130497 di bagian bawah).
+> **Status produksi (21 Des 2026):** `WHATSAPP_PROVIDER=openwa` — pengiriman dan penerimaan WhatsApp NeatWash berjalan lewat gateway OpenWA di **Railway** (HTTPS `*.up.railway.app`, workspace masih Trial 30 hari → pindah ke Free plan saat trial berakhir; lihat [Hosting produksi: Railway Free](#hosting-produksi-railway-free-tanpa-kartu-kredit) dan [bagian OpenWA](#openwa--gateway-whatsapp-gratis-self-hosted)). Kredensial Meta di bawah tetap tersimpan di Vercel sebagai fallback, tetapi tidak dipakai selama provider `openwa`. Untuk kembali ke Meta, set `WHATSAPP_PROVIDER=meta` lalu deploy ulang (perhatikan batasan error 130497 di bagian bawah). Midtrans masih memakai mode sandbox sampai Server Key produksi dipasang dan `MIDTRANS_IS_PRODUCTION=true`.
 >
 > Untuk pengujian Meta Cloud API, gunakan nomor uji Meta dan daftar penerima uji di dashboard Meta. Untuk produksi, daftarkan nomor WhatsApp bisnis asli.
 
@@ -512,26 +513,28 @@ NeatWash dapat memakai [OpenWA](https://github.com/rmyndharis/OpenWA) sebagai pe
 > **Peringatan risiko & tanggung jawab**
 > - OpenWA **bukan API resmi WhatsApp** (memakai protokol WhatsApp Web/Baileys). WhatsApp dapat membatasi atau memblokir nomor yang dipakai lewat gateway tidak resmi.
 > - Gateway meneruskan **semua chat teks masuk** di nomor tertaut ke AI NeatWash; bot akan membalas chat pribadi/keluarga/orang lain. Gunakan **nomor khusus** untuk bisnis, bukan nomor pribadi utama.
-> - OpenWA harus berjalan di host yang selalu menyala (PC/VPS) dengan penyimpanan persisten (`data/`). **Tidak bisa dijalankan di Vercel serverless**.
-> - Jangan pernah commit `API_MASTER_KEY`, `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET`, atau folder `data/` OpenWA.
+> - OpenWA harus berjalan di host yang selalu menyala dengan penyimpanan persisten (`data/`). Produksi NeatWash memakai container **Railway** dengan volume `/app/data`; **tidak bisa dijalankan di Vercel serverless**.
+> - Jangan pernah commit atau menempelkan `API_MASTER_KEY`, `OPENWA_API_KEY`, `OPENWA_WEBHOOK_SECRET`, atau folder `data/` OpenWA ke chat, commit, atau tangkapan layar.
 
 ### Arsitektur
 
 ```text
-Pelanggan WhatsApp  ⇄  WhatsApp  ⇄  OpenWA gateway (PC/VPS, :2785)
-                                      │  Baileys + SQLite + data/sessions
+Pelanggan WhatsApp  ⇄  WhatsApp  ⇄  OpenWA gateway di Railway (container :2785)
+                                      │  Baileys + SQLite + volume /app/data
               webhook message.received│  ▲ POST /api/sessions/{id}/messages/send-text
-                                      ▼  │ (lewat tunnel HTTPS)
-                      NeatWash (Vercel atau localhost:3000)
+                                      ▼  │ (HTTPS publik *.up.railway.app)
+                      NeatWash (Vercel https://neatwash.vercel.app)
           /api/webhooks/openwa → whatsapp-inbound.ts → Gemini CS → orders
 ```
 
-- `ENGINE_TYPE=baileys` dipilih agar hemat RAM (±30–80 MB) dan tidak membutuhkan Chromium/Puppeteer.
-- `OPENWA_BASE_URL` diisi **origin** gateway (tanpa `/api`), mis. `https://<acak>.trycloudflare.com`.
+- `ENGINE_TYPE=baileys` dipilih agar hemat RAM (±30–80 MB) dan tidak membutuhkan Chromium/Puppeteer, sehingga muat batas 0.5 GB RAM Railway Free.
+- `OPENWA_BASE_URL` diisi **origin** gateway (tanpa `/api`), mis. `https://openwa-production-a24afdae.up.railway.app`.
 
 ### 1. Jalankan OpenWA
 
-Prasyarat: Node.js ≥ 22.19 (diuji dengan Node 26 di Windows) dan folder OpenWA di **luar** folder proyek Next.js agar tidak ikut terunggah ke Vercel.
+**Produksi:** gateway dijalankan sebagai container Docker `ghcr.io/rmyndharis/openwa:latest` di Railway dengan volume `/app/data` dan domain HTTPS publik. Langkah provisioning, environment, dan runbook lengkap ada di [Hosting produksi: Railway Free](#hosting-produksi-railway-free-tanpa-kartu-kredit).
+
+**Lokal (pengembangan/opsional):** butuh Node.js ≥ 22.19 (diuji dengan Node 26 di Windows) dan folder OpenWA di **luar** folder proyek Next.js agar tidak ikut terunggah ke Vercel.
 
 ```bash
 git clone https://github.com/rmyndharis/OpenWA.git ../OpenWA
@@ -630,145 +633,24 @@ OPENWA_WEBHOOK_SECRET=<secret webhook, min. 16 karakter>
 NEXT_PUBLIC_WA_NUMBER=<nomor yang ditautkan, digit format internasional tanpa +>
 ```
 
-Restart `npm run dev` setelah mengubah `.env.local`; di Vercel deploy ulang setelah mengubah env. Samakan `NEXT_PUBLIC_WA_NUMBER` dengan nomor yang tertaut agar tombol chat situs mengarah ke bot.
+Restart `npm run dev` setelah mengubah `.env.local`; di Vercel deploy ulang setelah mengubah env (`npx vercel deploy --prod --yes`). Samakan `NEXT_PUBLIC_WA_NUMBER` dengan nomor yang tertaut agar tombol chat situs mengarah ke bot. Jangan pernah menampilkan nilai key/secret di chat, commit, atau tangkapan layar.
 
-### 5. URL publik gateway (tunnel)
+### 5. Alternatif lokal: URL publik via Cloudflare Quick Tunnel
 
-Vercel tidak bisa menjangkau `localhost:2785`. Untuk produksi sementara dari PC, gunakan Cloudflare Quick Tunnel (gratis):
+Hanya untuk pengembangan dari PC. Vercel tidak bisa menjangkau `localhost:2785`:
 
 ```bash
 cloudflared tunnel --url http://127.0.0.1:2785
 # salin https://<acak>.trycloudflare.com → OPENWA_BASE_URL di Vercel → deploy ulang
 ```
 
-- Quick tunnel tidak punya jaminan uptime; URL berubah setiap `cloudflared` dijalankan ulang. Setelah restart, perbarui `OPENWA_BASE_URL` di Vercel dan deploy ulang. Propagasi DNS `trycloudflare.com` bisa butuh beberapa detik.
-- Untuk selalu-on, jalankan OpenWA di VPS/mini-PC dengan **Cloudflare Named Tunnel/domain sendiri** atau reverse proxy HTTPS.
+- Quick tunnel tidak punya jaminan uptime; URL berubah setiap `cloudflared` dijalankan ulang. Setelah restart, perbarui `OPENWA_BASE_URL` di Vercel dan deploy ulang.
+- Produksi memakai domain HTTPS Railway yang permanen, jadi tidak ada tunnel/cloudflared yang perlu dijalankan ulang saat PC dimatikan.
 - Siapa pun yang memegang `OPENWA_BASE_URL` + `OPENWA_API_KEY` dapat mengirim pesan dari nomor tertaut; jaga kerahasiaan API key.
 
-### 6. Runbook: menyalakan ulang OpenWA setelah laptop mati / restart
+### 6. Runbook koneksi WhatsApp
 
-Ikuti urutan ini setiap kali PC dimatikan lalu dinyalakan lagi. Latar belakang: OpenWA, `cloudflared`, dan sesi WhatsApp berhenti saat PC mati; **URL quick tunnel berubah** setiap `cloudflared` dijalankan ulang sehingga `OPENWA_BASE_URL` di Vercel wajib diperbarui dan di-deploy ulang.
-
-> Siapkan: folder instalasi OpenWA (mis. `../OpenWA`), `cloudflared.exe` (unduh dari Cloudflare lalu letakkan di folder `tools/`), dan akses ke proyek Vercel `neatwash`. **Jangan pernah menempelkan API key/webhook secret ke chat, commit, atau tangkapan layar.**
-
-**Langkah 1 — Nyalakan OpenWA**
-
-```powershell
-cd "<folder-openwa>"
-node dist/main.js
-# atau jalankan di latar belakang:
-# Start-Process -FilePath "node" -ArgumentList "dist/main.js" -WorkingDirectory "<folder-openwa>" -WindowStyle Hidden
-```
-
-Biarkan terminal ini berjalan. Tunggu ±5–10 detik, lalu dari terminal lain:
-
-```powershell
-Invoke-RestMethod http://127.0.0.1:2785/api/health/live
-# harus: status = ok
-```
-
-Jika port 2785 sudah dipakai proses `node` lama, jangan jalankan instance kedua; lanjut ke Langkah 2. Jika gagal start, periksa `.env` OpenWA (`PORT=2785`, `BIND_HOST=127.0.0.1`, `ENGINE_TYPE=baileys`, `DATABASE_TYPE=sqlite`, path `data/` persisten) dan jalankan `npm.cmd run build` bila folder `dist` hilang.
-
-**Langkah 2 — Pastikan sesi WhatsApp `ready` (tautkan ulang bila perlu)**
-
-Ambil API key dari `data/.api-key` (atau `API_MASTER_KEY` di `.env` OpenWA) dan `OPENWA_SESSION_ID` dari `.env.local`/Vercel:
-
-```powershell
-$API = "http://127.0.0.1:2785"
-$KEY = (Get-Content "<folder-openwa>\data\.api-key" -Raw).Trim()   # sesuaikan bila memakai API_MASTER_KEY
-$SID = "<OPENWA_SESSION_ID>"
-$hdr = @{ "X-API-Key" = $KEY }
-Invoke-RestMethod "$API/api/sessions/$SID" -Headers $hdr | Select-Object id, status, connectedAt, lastError
-```
-
-- Status `ready` → lanjut ke Langkah 3.
-- Status `disconnected`, `qr`, `pairing`, atau `initializing` → mulai sesi lalu tautkan ulang:
-  ```powershell
-  Invoke-RestMethod -Method Post "$API/api/sessions/$SID/start" -Headers $hdr
-  ```
-  Tunggu ±5–15 detik. Jika belum `ready`, minta QR baru (berlaku ±20 detik) dan tampilkan `qrCode` sebagai gambar untuk dipindai dari **WhatsApp → Perangkat tertaut → Tautkan perangkat**:
-  ```powershell
-  $qr = Invoke-RestMethod "$API/api/sessions/$SID/qr" -Headers $hdr
-  $png = $qr.qrCode -replace '^data:image/png;base64,', ''
-  [IO.File]::WriteAllBytes("$env:TEMP\openwa-qr.png", [Convert]::FromBase64String($png))
-  Start-Process "$env:TEMP\openwa-qr.png"   # hapus file setelah dipindai
-  ```
-  Alternatif tanpa scan: minta pairing code 8 karakter (berlaku ±5 menit), lalu masukkan di HP pada **Tautkan dengan nomor telepon**:
-  ```powershell
-  Invoke-RestMethod -Method Post "$API/api/sessions/$SID/pairing-code" -Headers $hdr `
-    -ContentType "application/json" -Body '{"phoneNumber":"628xxxxxxxxxx"}'
-  ```
-  `phoneNumber` adalah nomor yang tertaut dalam format internasional tanpa `+`. Ulangi `GET /api/sessions/$SID` sampai `status = ready`.
-- Jika sesi hilang/keluar permanen (`lastError` menyebut logout), buat sesi baru, simpan `id` sebagai `OPENWA_SESSION_ID` baru, mulai sesi, tautkan via QR/pairing code, lalu daftarkan webhook (Langkah 3) dan perbarui `OPENWA_SESSION_ID` di Vercel → deploy ulang:
-  ```powershell
-  Invoke-RestMethod -Method Post "$API/api/sessions" -Headers $hdr -ContentType "application/json" -Body '{"name":"neatwash"}'
-  ```
-
-> Bila nomor sudah logout dari perangkat tertaut, scan QR/pairing code **wajib**; tidak ada cara menautkan ulang tanpa HP. Gunakan nomor khusus, bukan nomor pribadi utama.
-
-**Langkah 3 — Pastikan webhook OpenWA masih terdaftar**
-
-URL webhook tidak ikut berubah saat PC restart (yang berubah hanya URL tunnel untuk panggilan keluar dari Vercel). Cek:
-
-```powershell
-Invoke-RestMethod "$API/api/sessions/$SID/webhooks" -Headers $hdr | ConvertTo-Json -Depth 4
-```
-
-Harus ada satu webhook aktif dengan `url` `https://neatwash.vercel.app/api/webhooks/openwa` dan event `message.received`. Bila belum ada, daftarkan (ambil `OPENWA_WEBHOOK_SECRET` dari `.env.local`/Vercel, min. 16 karakter):
-
-```powershell
-$SECRET = "<OPENWA_WEBHOOK_SECRET>"
-Invoke-RestMethod -Method Post "$API/api/sessions/$SID/webhooks" -Headers $hdr -ContentType "application/json" `
-  -Body (@{ url = "https://neatwash.vercel.app/api/webhooks/openwa"; events = @("message.received"); secret = $SECRET; retryCount = 3 } | ConvertTo-Json)
-```
-
-Jika ada lebih dari satu webhook aktif (mis. sisa uji lokal), hapus yang lama dengan `DELETE /api/sessions/$SID/webhooks/<WEBHOOK_ID>` agar balasan tidak dobel.
-
-**Langkah 4 — Jalankan Cloudflare Quick Tunnel dan salin URL baru**
-
-Buka terminal baru (biarkan berjalan selama PC menyala):
-
-```powershell
-& "<folder-cloudflared>\cloudflared.exe" tunnel --url http://127.0.0.1:2785
-```
-
-Tunggu hingga log menampilkan `Your quick Tunnel has been created! Visit it at ... https://<acak>.trycloudflare.com`. URL **selalu baru** setiap proses dijalankan. Uji dari terminal lain (tunggu 15–30 detik bila DNS belum terpropagasi):
-
-```powershell
-$URL = "https://<acak>.trycloudflare.com"   # origin saja, tanpa / di akhir
-Invoke-RestMethod "$URL/api/health/live"     # status = ok
-```
-
-**Langkah 5 — Perbarui `OPENWA_BASE_URL` di Vercel**
-
-Lewat CLI (ganti `<URL-TUNNEL-BARU>` dengan origin dari Langkah 4):
-
-```powershell
-cd "<folder-proyek>"
-npx.cmd --yes vercel@latest env add OPENWA_BASE_URL --environment production --force --value "https://<URL-TUNNEL-BARU>" --yes
-# ulangi untuk preview bila environment preview dipakai:
-npx.cmd --yes vercel@latest env add OPENWA_BASE_URL --environment preview --force --value "https://<URL-TUNNEL-BARU>" --yes
-```
-
-Alternatif dashboard: Vercel → proyek `neatwash` → **Settings → Environment Variables** → `OPENWA_BASE_URL` → ubah ke origin tunnel baru → **Save**. Nilai harus origin HTTPS tanpa `/api` dan tanpa `/` di akhir.
-
-**Langkah 6 — Deploy ulang produksi**
-
-Perubahan env baru berlaku setelah deployment baru:
-
-```powershell
-npx.cmd --yes vercel@latest deploy --prod --yes
-```
-
-Tunggu sampai alias `https://neatwash.vercel.app` mengarah ke deployment baru (atau klik **Redeploy** di dashboard Vercel).
-
-**Langkah 7 — Verifikasi end-to-end**
-
-1. Gateway: `GET {URL-TUNNEL-BARU}/api/health/live` → `{"status":"ok"}`; `GET http://127.0.0.1:2785/api/sessions/$SID` → `ready`.
-2. WhatsApp masuk: kirim pesan dari nomor lain ke nomor tertaut (mis. `tes NeatWash`) → bot membalas dalam beberapa detik.
-3. Notifikasi pesanan: ubah status pesanan di `/admin/orders` (jadwalkan jemput → dijemput → timbang → lunas → dicuci → diantar → selesai) atau buat tagihan QRIS → pelanggan menerima WhatsApp di **setiap** perubahan; pesan *selesai* berisi ucapan terima kasih dan ajakan laundry lagi.
-4. Realtime: biarkan `https://neatwash.vercel.app/#tracking` dan `/admin/orders` terbuka di perangkat lain tanpa refresh manual → status/pembayaran/berat/total berubah otomatis dalam ±5–8 detik.
-5. Bila notifikasi tidak terkirim: ulangi Langkah 3–6 (pastikan `OPENWA_BASE_URL` di Vercel sudah URL baru dan deploy selesai), cek webhook aktif & secret sama dengan `OPENWA_WEBHOOK_SECRET`, dan pastikan sesi `ready`. Detail ada di tabel Troubleshooting.
+Lihat [Runbook WhatsApp di Railway](#runbook-whatsapp-di-railway). Saat produksi memakai Railway, tidak ada tunnel/cloudflared yang perlu dijalankan ulang ketika PC dimatikan.
 
 ### Perilaku webhook OpenWA di NeatWash
 
@@ -783,6 +665,146 @@ Tunggu sampai alias `https://neatwash.vercel.app` mengarah ke deployment baru (a
 1. Kirim WhatsApp dari HP nomor lain ke nomor yang tertaut, mis. `Halo NeatWash, tes OpenWA, cuci jaket berapa?` → bot membalas dalam beberapa detik dan riwayat tersimpan di `chat_sessions`.
 2. `POST /api/webhooks/openwa` tanpa signature harus `401`.
 3. `GET {OPENWA_BASE_URL}/api/health/live` → `{"status":"ok"}`; `GET /api/sessions/{id}` dengan `X-API-Key` harus `ready`.
+
+---
+
+## Hosting produksi: Railway Free tanpa kartu kredit
+
+OpenWA produksi NeatWash berjalan di **Railway** dengan image publik `ghcr.io/rmyndharis/openwa:latest`, volume persisten untuk sesi WhatsApp, dan domain HTTPS `*.up.railway.app`. Railway dipilih karena **tidak memerlukan kartu kredit**, menyediakan kredit pemakaian **$5/bulan** pada plan Free (biaya langganan $0), dan mendukung container yang tetap bangun selama ada lalu lintas keluar — WebSocket WhatsApp membuat gateway tidak tidur. Akun baru dimulai di **Trial 30 hari**; lihat [Trial ke Free plan](#trial-ke-free-plan).
+
+### Konfigurasi Railway saat ini
+
+| Komponen | Nilai |
+| --- | --- |
+| Workspace | `Rizky's Projects` (login GitHub `Kawankita`) |
+| Project | `neatwash-openwa` (`4a4f6418-7fa8-4408-b00b-2aa01bad998b`) |
+| Service | `openwa` (`cb5dede3-e4d1-4095-866f-0719691c2932`) |
+| Image | `ghcr.io/rmyndharis/openwa:latest` (publik, engine `baileys`) |
+| Region | `iad` (US East) |
+| Volume | `openwa-volume` 500 MB, mount `/app/data` (SQLite `main.sqlite`, `sessions/`, `media/`, `.api-key`) |
+| Domain HTTPS | `https://openwa-production-a24afdae.up.railway.app` (target port `2785`) |
+| Health check | `GET /api/health/ready` → `status: ok`; alternatif `GET /api/health/live` |
+
+> Jangan pernah menempelkan nilai `API_MASTER_KEY`, `OPENWA_API_KEY`, atau `OPENWA_WEBHOOK_SECRET` ke chat, commit, issue, atau tangkapan layar.
+
+### Environment variables di Railway
+
+Set di service `openwa` → **Variables**:
+
+| Variabel | Nilai |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `PORT` | `2785` |
+| `BIND_HOST` | `0.0.0.0` |
+| `ENGINE_TYPE` | `baileys` |
+| `DATABASE_TYPE` | `sqlite` |
+| `AUTO_START_SESSIONS` | `true` |
+| `RESOLVE_LID_TO_PHONE` | `true` |
+| `WEBHOOK_SSRF_PROTECT` | `true` |
+| `SSRF_ALLOWED_HOSTS` | `neatwash.vercel.app` (hanya host webhook yang diizinkan; lokal: `localhost,127.0.0.1`) |
+| `SIMULATE_TYPING` | `true` |
+| `SIMULATE_TYPING_MAX_MS` | `2000` |
+| `SESSION_DATA_PATH` | `/app/data/sessions` |
+| `STORAGE_TYPE` | `local` |
+| `STORAGE_LOCAL_PATH` | `/app/data/media` |
+| `API_MASTER_KEY` | string acak panjang (rahasia; utamakan ≥ 32 karakter heksadesimal) |
+
+- Jika `API_MASTER_KEY` tidak diset saat boot pertama, OpenWA membuat key acak dan menyimpannya di `/app/data/.api-key`. Key itulah yang dipakai sebagai `OPENWA_API_KEY` di NeatWash.
+- Perubahan environment Railway baru berlaku setelah **redeploy** service (tombol **Redeploy** di dashboard).
+- Data persisten hanya ada di volume `/app/data`; tanpa volume, sesi WhatsApp, SQLite, media, dan API key hilang saat redeploy.
+
+### Provisioning dari nol (dashboard)
+
+1. Login ke [railway.com](https://railway.com) memakai GitHub (tanpa kartu kredit), lalu **New Project → Empty Project** dan beri nama `neatwash-openwa`.
+2. **Add Service → Docker Image** → isi `ghcr.io/rmyndharis/openwa:latest` → beri nama service `openwa`.
+3. Buka **Settings → Volumes → Add Volume**, mount path `/app/data` (500 MB).
+4. Isi **Variables** sesuai tabel di atas (pakai `API_MASTER_KEY` acak milik sendiri), lalu tunggu deployment selesai.
+5. Buka **Settings → Networking → Generate Domain**, target port `2785`. Salin URL HTTPS `https://<nama-service>.up.railway.app` sebagai `OPENWA_BASE_URL`.
+6. Verifikasi `GET https://<domain>/api/health/ready` → `status: ok`.
+7. Buat sesi, mulai sesi, tautkan nomor via QR/pairing code, dan daftarkan webhook seperti langkah 2–3 di [bagian OpenWA](#openwa--gateway-whatsapp-gratis-self-hosted).
+
+### Konfigurasi Vercel
+
+Set di Vercel Production (ulangi untuk Preview bila dipakai):
+
+| Variabel | Nilai |
+| --- | --- |
+| `WHATSAPP_PROVIDER` | `openwa` |
+| `OPENWA_BASE_URL` | `https://openwa-production-a24afdae.up.railway.app` |
+| `OPENWA_API_KEY` | API key gateway (nilai `API_MASTER_KEY` atau isi `/app/data/.api-key`) |
+| `OPENWA_SESSION_ID` | UUID sesi dari `POST /api/sessions` |
+| `OPENWA_WEBHOOK_SECRET` | secret webhook min. 16 karakter (sama dengan saat registrasi webhook) |
+| `NEXT_PUBLIC_WA_NUMBER` | nomor bot tertaut, format internasional tanpa `+` (mis. `62...`) |
+
+Perubahan env Vercel baru berlaku setelah deployment baru selesai:
+
+```powershell
+npx.cmd --yes vercel@latest deploy --prod --yes
+```
+
+Untuk mengubah env lewat CLI tanpa menampilkan nilainya di layar, misalnya:
+
+```powershell
+npx.cmd --yes vercel@latest env add OPENWA_BASE_URL --environment production --force --value "https://openwa-production-a24afdae.up.railway.app" --yes
+```
+
+**Mengambil API key dari volume Railway** (bila OpenWA yang membuat key otomatis). Setelah `railway login`, `railway link`, dan SSH key terdaftar (`railway ssh keys add -k "$env:USERPROFILE\.ssh\id_ed25519.pub"`):
+
+```powershell
+railway.cmd volume files --volume openwa-volume list / --json
+railway.cmd volume files --volume openwa-volume download /.api-key .\openwa-api-key.txt --json
+# salin isi file ke OPENWA_API_KEY di Vercel / .env.local, lalu hapus file lokal tersebut
+```
+
+### Runbook WhatsApp di Railway
+
+1. **Cek kesehatan gateway:**
+   ```powershell
+   Invoke-RestMethod "https://openwa-production-a24afdae.up.railway.app/api/health/ready"
+   ```
+   Harus `status = ok`. Jika gagal/timeout, buka dashboard Railway → service `openwa` → **Deployments/Logs**; pastikan volume terpasang di `/app/data` dan service berstatus Running.
+2. **Cek status sesi** (set `$API`, `$KEY`, `$SID` dari `.env.local`/rahasia):
+   ```powershell
+   $API = "https://openwa-production-a24afdae.up.railway.app"
+   $KEY = "<OPENWA_API_KEY>"
+   $SID = "<OPENWA_SESSION_ID>"
+   $hdr = @{ "X-API-Key" = $KEY }
+   Invoke-RestMethod "$API/api/sessions/$SID" -Headers $hdr | Select-Object id, status, connectedAt, lastError
+   ```
+   - `ready` → gateway sehat; lanjut cek webhook (poin 3).
+   - `disconnected`/`qr`/`pairing`/`initializing` → mulai sesi lalu tautkan ulang:
+     ```powershell
+     Invoke-RestMethod -Method Post "$API/api/sessions/$SID/start" -Headers $hdr
+     Start-Sleep -Seconds 5
+     $qr = Invoke-RestMethod "$API/api/sessions/$SID/qr" -Headers $hdr
+     $png = $qr.qrCode -replace '^data:image/png;base64,', ''
+     [IO.File]::WriteAllBytes("$env:TEMP\openwa-qr.png", [Convert]::FromBase64String($png))
+     Start-Process "$env:TEMP\openwa-qr.png"   # hapus file setelah dipindai
+     ```
+     Di HP nomor bot: **WhatsApp → Perangkat tertaut → Tautkan perangkat → scan QR**. QR berganti ±20 detik; ulangi `GET .../qr` sampai berhasil. Alternatif tanpa scan: `POST .../pairing-code` body `{"phoneNumber":"62..."}` (8 karakter, berlaku ±5 menit), lalu masukkan di **Tautkan dengan nomor telepon**. Cek status sampai `ready`.
+   - `lastError` menyebut logout / sesi hilang permanen → buat sesi baru, tautkan ulang, perbarui `OPENWA_SESSION_ID` di Vercel, deploy ulang, lalu daftarkan webhook untuk sesi baru:
+     ```powershell
+     Invoke-RestMethod -Method Post "$API/api/sessions" -Headers $hdr -ContentType "application/json" -Body '{"name":"neatwash"}'
+     ```
+3. **Cek webhook aktif:**
+   ```powershell
+   Invoke-RestMethod "$API/api/sessions/$SID/webhooks" -Headers $hdr | Select-Object id, url, events, active, lastTriggeredAt
+   ```
+   Harus ada tepat satu webhook aktif: `url = https://neatwash.vercel.app/api/webhooks/openwa`, `events = message.received`, `active = true`. Bila belum ada, daftarkan dengan secret yang sama dengan `OPENWA_WEBHOOK_SECRET`; bila ganda, hapus yang lama (`DELETE /api/sessions/$SID/webhooks/<WEBHOOK_ID>`) agar balasan tidak dobel.
+4. **Verifikasi end-to-end:**
+   1. Kirim WhatsApp dari nomor lain ke nomor bot (mis. `halo`) → bot membalas dalam beberapa detik.
+   2. Ubah status pesanan di `/admin/orders` atau buat tagihan QRIS → pelanggan menerima notifikasi WhatsApp di tiap perubahan; pesan *selesai* berisi ucapan terima kasih dan ajakan laundry lagi.
+   3. Buka `https://neatwash.vercel.app/#tracking` dan `/admin/orders` tanpa refresh → data berubah otomatis ±5–8 detik.
+   4. `POST https://neatwash.vercel.app/api/webhooks/openwa` tanpa signature harus `401`, dan `GET {API}/api/sessions/$SID` harus `ready`.
+5. **Service Railway tidur (Free plan):** service dibangunkan oleh request berikutnya (cold start beberapa detik). Selama sesi WhatsApp aktif, WebSocket keluar membuat service tetap bangun. Bila sesi terputus dan tidak ada trafik, service boleh tidur; request status/QR akan membangunkannya.
+
+### Trial ke Free plan
+
+- Akun Railway baru berada di **Trial** selama **30 hari** dengan kredit sekali **$5**; setelah 30 hari atau kredit habis, service berhenti. Halaman Plans tidak menampilkan opsi Free selama Trial masih aktif.
+- Saat trial berakhir, buka [Plans](https://railway.com/workspace/plans) → pilih **Free** (biaya langganan $0, tanpa kartu kredit; atau upgrade Hobby berbayar bila ingin selalu-on tanpa batasan region/custom domain), lalu **redeploy** service `openwa` dan cek kembali sesi WhatsApp.
+- **Penting:** Railway menghapus volume milik akun Trial 30 hari setelah kredit trial kedaluwarsa bila tetap di Trial. Pindah ke Free plan segera setelah trial berakhir agar volume `openwa-volume` (sesi WhatsApp + SQLite) tidak hilang.
+- Batas Free plan: 1 project dengan maks. 3 service, tiap service 1 vCPU / 0.5 GB RAM, 1 volume 0.5 GB, kredit resource $5/bulan (reset tiap siklus, tidak rollover), domain `*.up.railway.app` (custom domain untuk container tidak tersedia), tanpa pilihan region/cron. Bila kredit bulanan habis, service berhenti sampai siklus berikutnya; volume tetap tersimpan.
+- Cek pemakaian berkala lewat `railway usage` atau halaman **Usage** di dashboard agar kredit bulanan cukup.
 
 ---
 
@@ -949,11 +971,11 @@ Semua pengiriman WhatsApp untuk siklus pesanan dipusatkan di `src/lib/services/o
 | Pesan masuk Meta tidak memicu balasan | Pastikan callback URL `https://neatwash.vercel.app/api/webhooks/whatsapp` berstatus aktif dengan field `messages` dan WABA sudah di-subscribe ke aplikasi (`GET /{WABA_ID}/subscribed_apps`) |
 | OpenWA belum `ready` / QR kedaluwarsa | Pastikan `AUTO_START_SESSIONS=true` atau panggil `POST /api/sessions/{id}/start`; ambil QR lagi via `GET /qr` (berganti ±20 detik) dan scan cepat, atau pakai pairing code. Cek `GET /api/health/live` dan log gateway |
 | Webhook OpenWA `401` / pesan masuk tidak dibalas | Samakan `OPENWA_WEBHOOK_SECRET` di Vercel/.env.local dengan `secret` webhook OpenWA, lalu deploy ulang. Pastikan webhook aktif untuk event `message.received` dan URL `https://neatwash.vercel.app/api/webhooks/openwa` bisa dijangkau OpenWA. Untuk pengirim `@lid`, pastikan `RESOLVE_LID_TO_PHONE=true` |
-| Pembayaran/balasan OpenWA gagal dari Vercel | `OPENWA_BASE_URL` harus URL publik HTTPS yang bisa menjangkau `localhost:2785` (tunnel/VPS), bukan `http://localhost:2785`. Uji `GET {OPENWA_BASE_URL}/api/health/live`; bila tunnel quick dibuat ulang, perbarui `OPENWA_BASE_URL` lalu deploy ulang |
+| Pembayaran/balasan OpenWA gagal dari Vercel | `OPENWA_BASE_URL` harus origin HTTPS publik gateway (mis. `https://openwa-production-a24afdae.up.railway.app`), bukan `http://localhost:2785` atau URL quick tunnel lama. Uji `GET {OPENWA_BASE_URL}/api/health/ready`; bila URL gateway berubah, perbarui `OPENWA_BASE_URL` di Vercel lalu deploy ulang |
 | Balasan OpenWA dobel | Ada lebih dari satu webhook aktif untuk sesi yang sama (mis. webhook lokal dan produksi). Hapus salah satu via `DELETE /api/sessions/{id}/webhooks/{webhookId}` |
-| Domain `*.trycloudflare.com` sementara NXDOMAIN | Tunggu 15–30 detik propagasi DNS setelah `cloudflared` start; coba `curl {OPENWA_BASE_URL}/api/health/live`. Untuk URL stabil gunakan Named Tunnel/VPS |
+| Domain Railway `*.up.railway.app` gagal / `502` | Pastikan service `openwa` berstatus Running di dashboard Railway, domain di **Settings → Networking** menargetkan port `2785`, dan volume terpasang di `/app/data`. Cek log deployment dan `GET {OPENWA_BASE_URL}/api/health/ready` |
 | Gambar landing/login tidak tampil | Pastikan berkas `public/images/img-*.jpg` tidak terhapus dan merupakan JPEG valid (foto stok Pexels sudah dioptimalkan). Jika baru mengganti gambar, hapus cache `.next` lalu muat ulang |
-| Setelah laptop dinyalakan ulang, notifikasi WhatsApp gagal terkirim dari Vercel | OpenWA belum berjalan, sesi belum `ready`, atau `OPENWA_BASE_URL` di Vercel masih URL tunnel lama. Ikuti runbook **OpenWA bagian 6**: nyalakan OpenWA → cek/tautkan ulang sesi → jalankan `cloudflared` baru → salin URL baru ke `OPENWA_BASE_URL` di Vercel → deploy ulang |
+| Notifikasi WhatsApp berhenti setelah beberapa waktu | Cek `GET {OPENWA_BASE_URL}/api/health/ready` dan status sesi `ready`; jika sesi `disconnected`/perlu scan ulang ikuti [Runbook WhatsApp di Railway](#runbook-whatsapp-di-railway). Bila Trial sudah berakhir atau kredit habis, service Railway berhenti: pindah ke Free plan/upgrade lalu **redeploy** service `openwa` (lihat [Trial ke Free plan](#trial-ke-free-plan)) |
 | Status/pembayaran di tracking atau admin tidak berubah sendiri | Pastikan tab aktif (polling berhenti saat tab tersembunyi), tidak ada blokir jaringan/CSP pada request `fetch`, dan halaman dari deployment terbaru. Tracking mem-poll tiap ±5 detik, admin tiap ±8 detik. Untuk pembayaran QRIS, pastikan webhook Midtrans mengarah ke `https://neatwash.vercel.app/api/webhooks/midtrans` atau klik **Cek Status Pembayaran di Midtrans** di drawer |
 | Notifikasi WhatsApp tidak masuk ke pelanggan padahal status berubah | Cek log Vercel untuk `[notify]` (nomor kosong/gateway menolak), status sesi OpenWA `ready`, `OPENWA_BASE_URL` benar, dan webhook/secret OpenWA sesuai. Perubahan catatan atau penugasan kurir saja memang tidak mengirim pesan; hanya perubahan status, berat, tagihan QRIS, dan pelunasan |
 | Notifikasi WhatsApp dobel | Pastikan hanya ada satu webhook OpenWA aktif dan tidak ada dua alur yang mengirim manual. Repository menandai `payment_status` secara bersyarat sehingga retry webhook Midtrans/`qris-sync`/simulasi tidak mengirim ulang |
