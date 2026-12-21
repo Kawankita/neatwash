@@ -19,21 +19,51 @@ const inter = localFont({
   weight: "400 700",
 });
 
+const SITE_URL = (
+  process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://neatwash.vercel.app"
+).replace(/\/+$/, "");
+
+const SITE_NAME = "NeatWash";
+const SITE_TITLE = "NeatWash — Laundry Antar-Jemput & Pesan via WhatsApp";
+const SITE_DESCRIPTION =
+  "NeatWash: laundry antar-jemput di Jakarta Selatan. Pesan lewat WhatsApp, bayar COD atau QRIS, dan pantau status cucian secara real-time.";
+const SOCIAL_TITLE = "NeatWash — Laundry Antar-Jemput via WhatsApp";
+const SOCIAL_DESCRIPTION =
+  "Laundry bersih, dijemput & diantar tanpa repot di Jakarta Selatan. Pesan lewat WhatsApp, bayar COD/QRIS, dan pantau status cucian real-time.";
+const SOCIAL_IMAGE = {
+  url: "/og-image.jpg",
+  width: 1200,
+  height: 630,
+  type: "image/jpeg",
+  alt: "NeatWash — laundry bersih, dijemput & diantar tanpa repot. Pesan via WhatsApp, bayar COD atau QRIS, pantau status real-time.",
+};
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
+  metadataBase: new URL(SITE_URL),
+  applicationName: SITE_NAME,
   title: {
-    default: "NeatWash — Laundry Antar-Jemput & Pesan via WhatsApp",
+    default: SITE_TITLE,
     template: "%s · NeatWash",
   },
-  description:
-    "NeatWash: laundry antar-jemput di Jakarta Selatan. Pesan lewat WhatsApp, bayar COD atau QRIS, dan pantau status cucian secara real-time.",
+  description: SITE_DESCRIPTION,
   keywords: ["laundry jakarta", "laundry antar jemput", "laundry whatsapp", "neatwash", "cuci kering lipat"],
+  authors: [{ name: SITE_NAME }],
+  creator: SITE_NAME,
+  publisher: SITE_NAME,
   openGraph: {
-    title: "NeatWash — Delivering excellence every step ahead",
-    description:
-      "Laundry antar-jemput dengan pemesanan AI WhatsApp, pembayaran COD/QRIS, dan tracking real-time.",
     type: "website",
     locale: "id_ID",
+    url: "/",
+    siteName: SITE_NAME,
+    title: SOCIAL_TITLE,
+    description: SOCIAL_DESCRIPTION,
+    images: [SOCIAL_IMAGE],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SOCIAL_TITLE,
+    description: SOCIAL_DESCRIPTION,
+    images: [SOCIAL_IMAGE],
   },
 };
 
